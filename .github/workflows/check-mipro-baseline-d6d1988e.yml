@@ -1,0 +1,147 @@
+name: Check MIPROv2 instruction formats
+on:
+  push:
+    branches: [codex-validation.miprov2-baseline-d6d1988e]
+    paths: [.github/workflows/check-mipro-baseline-d6d1988e.yml]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    env:
+      BASE: 3b6a94b1a5e84e13b7fe40cf6a3f43b4d97524e7
+      TREE: 4a85d317cdc659be56121f24237b2320a785bab5
+      LOCK: be0e6c7da0aa8dbcae43b944033eeca66cf8ce5a
+      DEEPEVAL_TELEMETRY_OPT_OUT: '1'
+      DEEPEVAL_DISABLE_DOTENV: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONHASHSEED: '1'
+      DO_NOT_TRACK: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      POETRY_VIRTUALENVS_IN_PROJECT: 'true'
+      OTEL_SDK_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Check the isolated event and original upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = GoldArowana/deepeval
+          test "$GITHUB_REF" = refs/heads/codex-validation.miprov2-baseline-d6d1988e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/check-mipro-baseline-d6d1988e.yml
+          git worktree add --detach "$RUNNER_TEMP/original" "$BASE"
+          cd "$RUNNER_TEMP/original"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git rev-parse HEAD:poetry.lock)" = "$LOCK"
+          test -z "$(git status --porcelain)"
+          cat > "$RUNNER_TEMP/probe.py" <<'PROBE'
+          """Offline behavioral comparison. The backend follows the example in the actual proposal request."""
+          import asyncio
+          import json
+          import pathlib
+
+          import deepeval
+          from deepeval.models import DeepEvalBaseLLM
+          from deepeval.optimizer.algorithms.miprov2.proposer.proposer import InstructionProposer
+          from deepeval.optimizer.algorithms.miprov2.proposer.schema import DatasetSummarySchema, InstructionProposalSchema
+          from deepeval.prompt.api import PromptMessage,PromptType
+          from deepeval.prompt.prompt import Prompt
+          from deepeval.dataset.golden import Golden
+          from deepeval.errors import DeepEvalError
+
+          assert pathlib.Path(deepeval.__file__).resolve() == pathlib.Path.cwd().resolve()/'deepeval/__init__.py'
+          class OfflineModel(DeepEvalBaseLLM):
+              def load_model(self):
+                  self.answer=None
+                  self.summary=0
+                  return None
+              def get_model_name(self): return "offline-format"
+              def generate(self,prompt,schema=None):
+                  if schema is DatasetSummarySchema:
+                      self.summary+=1
+                      return schema(summary="Classify sentiment.")
+                  assert schema is InstructionProposalSchema
+                  response,_=json.JSONDecoder().raw_decode(prompt.rsplit('Example JSON:',1)[1].lstrip())
+                  self.answer=response['revised_instruction']
+                  self.instruction=next(t for t in prompt.splitlines() if t.startswith('"revised_instruction": format '))
+                  print(self.instruction)
+                  return schema(**response)
+              async def a_generate(self,prompt,schema=None): return self.generate(prompt,schema)
+
+          async def check(is_messages,is_async):
+              model=OfflineModel()
+              proposer=InstructionProposer(optimizer_model=model,random_state=0)
+              prompt=(Prompt(messages_template=[PromptMessage(role='user',content='Classify {{input}}')]) if is_messages else Prompt(text_template='Classify {{input}}'))
+              assert prompt.type == (PromptType.LIST if is_messages else PromptType.TEXT)
+              args=dict(prompt=prompt,goldens=[Golden(input='great',expected_output='Positive')],num_candidates=2)
+              case=('async' if is_async else 'sync')+' '+prompt.type.value
+              try:
+                  out=await proposer.a_propose(**args) if is_async else proposer.propose(**args)
+              except DeepEvalError as e:
+                  print(case,type(e).__name__,str(e)[:260])
+                  assert model.summary==1 and is_messages and is_async and isinstance(model.answer,str) and 'JSON' in str(e)
+                  return case+' received str, raised DeepEvalError'
+              assert model.summary==1 and model.answer and out[0] is prompt
+              if is_messages and isinstance(model.answer,str):
+                  assert not is_async and len(out)==1
+                  return case+' received str, original only'
+              assert len(out)==2 and out[1].type==prompt.type
+              if is_messages:
+                  assert isinstance(model.answer,list)
+                  assert [(m.role,m.content) for m in out[1].messages_template]==[(m['role'],m['content'])for m in model.answer]
+              else:assert isinstance(model.answer,str) and out[1].text_template==model.answer
+              return f'{case} received {type(model.answer).__name__}, candidate reconstructed'
+
+          async def main():
+              data=[await check(m,a) for m in [False,True]for a in [False,True]]
+              print('preserved: sync and async TEXT built the second prompt from the requested string')
+              print('observed: '+' | '.join(data))
+              return int(any('LIST received str' in v for v in data))
+          raise SystemExit(asyncio.run(main()))
+          PROBE
+          echo "ae9468338832a702eb0caf1c7df2e3ab0c306365b1c90e0d086da1e74877a372  $RUNNER_TEMP/probe.py" | sha256sum -c -
+      - name: Prepare locked main dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/original"
+          python --version
+          python -m pip --isolated install --no-input poetry==2.2.1
+          poetry check --lock
+          poetry install --no-interaction --only main --no-root
+          .venv/bin/python -Im pip check
+          .venv/bin/python -Im pip freeze --all | sort | sha256sum
+          git diff HEAD --exit-code
+      - name: Exercise both proposer methods with the offline backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/original"
+          echo "quality_source confident-ai/deepeval $(git rev-parse HEAD) $(git rev-parse HEAD^{tree})"
+          rc=0
+          PYTHONPATH=. .venv/bin/python -B "$RUNNER_TEMP/probe.py" | tee "$RUNNER_TEMP/probe.log" || rc=$?
+          echo "quality_exit $rc"
+          test "$rc" = 1
+          grep -F 'sync LIST received str, original only' "$RUNNER_TEMP/probe.log"
+          grep -F 'async LIST received str, raised DeepEvalError' "$RUNNER_TEMP/probe.log"
+          grep -F 'preserved: sync and async TEXT built the second prompt' "$RUNNER_TEMP/probe.log"
+          git diff HEAD --exit-code
+      - name: Confirm original identity after the probe
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/original"
+          printf 'postflight %s %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git diff HEAD --exit-code
