@@ -12,6 +12,8 @@ jobs:
     env:
       BASE: 3b6a94b1a5e84e13b7fe40cf6a3f43b4d97524e7
       TREE: 4a85d317cdc659be56121f24237b2320a785bab5
+      CANDIDATE: ea634bce1c7bfbfee0154d9533fb82d430b1dd58
+      HEAD_TREE: a799175c01bff7f0566a4ab38260075cc8c45eba
       LOCK: be0e6c7da0aa8dbcae43b944033eeca66cf8ce5a
       DEEPEVAL_TELEMETRY_OPT_OUT: '1'
       DEEPEVAL_DISABLE_DOTENV: '1'
@@ -24,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
@@ -36,7 +38,8 @@ jobs:
           test "$GITHUB_REPOSITORY" = GoldArowana/deepeval
           test "$GITHUB_REF" = refs/heads/codex-validation.miprov2-baseline-d6d1988e
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git rev-parse HEAD^)" = "3df3beb7f3b747817e8dc407b0fd2c0bc9404276"
+          test "$(git rev-parse HEAD^^)" = "$BASE"
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/check-mipro-baseline-d6d1988e.yml
           git worktree add --detach "$RUNNER_TEMP/original" "$BASE"
           cd "$RUNNER_TEMP/original"
@@ -109,39 +112,178 @@ jobs:
           raise SystemExit(asyncio.run(main()))
           PROBE
           echo "ae9468338832a702eb0caf1c7df2e3ab0c306365b1c90e0d086da1e74877a372  $RUNNER_TEMP/probe.py" | sha256sum -c -
-      - name: Prepare locked main dependencies
+      - name: Reconstruct the exact candidate object in the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/original"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/test.index"
+          git read-tree "$BASE"
+          printf '%s' 'ZGlmZiAtLWdpdCBhL2RlZXBldmFsL29wdGltaXplci9hbGdvcml0aG1zL21pcHJvdjIvcHJvcG9zZXIvcHJvcG9zZXIucHkgYi9kZWVwZXZhbC9vcHRpbWl6ZXIvYWxnb3JpdGhtcy9taXByb3YyL3Byb3Bvc2VyL3Byb3Bvc2VyLnB5CmluZGV4IDcwMzIwYjQxY2QwMzYzNzI0YmM1NmFkMzY2MjVhZDc5MmZlMDNhZmMuLjcwNjBlZWJhYjUzOWE2ODM0MzY3NmJmZGNmNzBmNGEzYmFlMWI5OTIgMTAwNjQ0Ci0tLSBhL2RlZXBldmFsL29wdGltaXplci9hbGdvcml0aG1zL21pcHJvdjIvcHJvcG9zZXIvcHJvcG9zZXIucHkKKysrIGIvZGVlcGV2YWwvb3B0aW1pemVyL2FsZ29yaXRobXMvbWlwcm92Mi9wcm9wb3Nlci9wcm9wb3Nlci5weQpAQCAtMTM2LDExICsxMzYsNyBAQCBjbGFzcyBJbnN0cnVjdGlvblByb3Bvc2VyOgogICAgICAgICBjYW5kaWRhdGVzOiBMaXN0W1Byb21wdF0gPSBbcHJvbXB0XQogCiAgICAgICAgICMgMS4gRm9ybWF0IGlucHV0cyB1c2luZyB0aGUgZ2xvYmFsIHV0aWxpdHkKLSAgICAgICAgaXNfbGlzdCA9ICgKLSAgICAgICAgICAgIHByb21wdC50eXBlLnZhbHVlID09ICJsaXN0IgotICAgICAgICAgICAgaWYgaGFzYXR0cihwcm9tcHQudHlwZSwgInZhbHVlIikKLSAgICAgICAgICAgIGVsc2UgcHJvbXB0LnR5cGUgPT0gImxpc3QiCi0gICAgICAgICkKKyAgICAgICAgaXNfbGlzdCA9IHByb21wdC50eXBlID09IFByb21wdFR5cGUuTElTVAogICAgICAgICBwcm9tcHRfdGV4dCA9IF9wYXJzZV9wcm9tcHQocHJvbXB0KQogICAgICAgICBleGFtcGxlc190ZXh0ID0gc2VsZi5fZm9ybWF0X2V4YW1wbGVzKGdvbGRlbnMsIG1heF9leGFtcGxlcz01KQogCkBAIC0yMzEsMTEgKzIyNyw3IEBAIGNsYXNzIEluc3RydWN0aW9uUHJvcG9zZXI6CiAgICAgKSAtPiBMaXN0W1Byb21wdF06CiAgICAgICAgIGNhbmRpZGF0ZXM6IExpc3RbUHJvbXB0XSA9IFtwcm9tcHRdCiAKLSAgICAgICAgaXNfbGlzdCA9ICgKLSAgICAgICAgICAgIHByb21wdC50eXBlLnZhbHVlID09ICJsaXN0IgotICAgICAgICAgICAgaWYgaGFzYXR0cihwcm9tcHQudHlwZSwgInZhbHVlIikKLSAgICAgICAgICAgIGVsc2UgcHJvbXB0LnR5cGUgPT0gImxpc3QiCi0gICAgICAgICkKKyAgICAgICAgaXNfbGlzdCA9IHByb21wdC50eXBlID09IFByb21wdFR5cGUuTElTVAogICAgICAgICBwcm9tcHRfdGV4dCA9IF9wYXJzZV9wcm9tcHQocHJvbXB0KQogICAgICAgICBleGFtcGxlc190ZXh0ID0gc2VsZi5fZm9ybWF0X2V4YW1wbGVzKGdvbGRlbnMsIG1heF9leGFtcGxlcz01KQogCmRpZmYgLS1naXQgYS90ZXN0cy90ZXN0X2NvcmUvdGVzdF9vcHRpbWl6YXRpb24vdGVzdF9taXByb3YyL3Rlc3RfaW5zdHJ1Y3Rpb25fcHJvcG9zZXIucHkgYi90ZXN0cy90ZXN0X2NvcmUvdGVzdF9vcHRpbWl6YXRpb24vdGVzdF9taXByb3YyL3Rlc3RfaW5zdHJ1Y3Rpb25fcHJvcG9zZXIucHkKbmV3IGZpbGUgbW9kZSAxMDA2NDQKaW5kZXggMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMC4uZWYwMDE3Y2M3NTE0OTc3MDc4ZDU0NDRhMDUyMDU4NWRjOTkxMzM0NgotLS0gL2Rldi9udWxsCisrKyBiL3Rlc3RzL3Rlc3RfY29yZS90ZXN0X29wdGltaXphdGlvbi90ZXN0X21pcHJvdjIvdGVzdF9pbnN0cnVjdGlvbl9wcm9wb3Nlci5weQpAQCAtMCwwICsxLDY0IEBACitpbXBvcnQganNvbgorCitpbXBvcnQgcHl0ZXN0CisKK2Zyb20gZGVlcGV2YWwubW9kZWxzIGltcG9ydCBEZWVwRXZhbEJhc2VMTE0KK2Zyb20gZGVlcGV2YWwub3B0aW1pemVyLmFsZ29yaXRobXMubWlwcm92Mi5wcm9wb3NlciBpbXBvcnQgSW5zdHJ1Y3Rpb25Qcm9wb3NlcgorZnJvbSBkZWVwZXZhbC5vcHRpbWl6ZXIuYWxnb3JpdGhtcy5taXByb3YyLnByb3Bvc2VyLnNjaGVtYSBpbXBvcnQgKAorICAgIERhdGFzZXRTdW1tYXJ5U2NoZW1hLAorKQorZnJvbSBkZWVwZXZhbC5wcm9tcHQgaW1wb3J0IFByb21wdCwgUHJvbXB0TWVzc2FnZQorCisKK2NsYXNzIF9FeGFtcGxlTW9kZWwoRGVlcEV2YWxCYXNlTExNKToKKyAgICAiIiJGb2xsb3cgdGhlIHJlc3BvbnNlIGZvcm1hdCBzaG93biBpbiB0aGUgcHJvcG9zYWwgcmVxdWVzdC4iIiIKKworICAgIGRlZiBsb2FkX21vZGVsKHNlbGYpOgorICAgICAgICByZXR1cm4gTm9uZQorCisgICAgZGVmIGdldF9tb2RlbF9uYW1lKHNlbGYpOgorICAgICAgICByZXR1cm4gImV4YW1wbGUtbW9kZWwiCisKKyAgICBkZWYgZ2VuZXJhdGUoc2VsZiwgcHJvbXB0LCBzY2hlbWE9Tm9uZSk6CisgICAgICAgIGlmIHNjaGVtYSBpcyBEYXRhc2V0U3VtbWFyeVNjaGVtYToKKyAgICAgICAgICAgIHJldHVybiBzY2hlbWEoc3VtbWFyeT0iQ2xhc3NpZnkgc2VudGltZW50LiIpCisKKyAgICAgICAgZXhhbXBsZSA9IHByb21wdC5yc3BsaXQoIkV4YW1wbGUgSlNPTjoiLCAxKVsxXS5sc3RyaXAoKQorICAgICAgICByZXNwb25zZSwgXyA9IGpzb24uSlNPTkRlY29kZXIoKS5yYXdfZGVjb2RlKGV4YW1wbGUpCisgICAgICAgIHNlbGYucmV2aXNpb24gPSByZXNwb25zZVsicmV2aXNlZF9pbnN0cnVjdGlvbiJdCisgICAgICAgIHJldHVybiBzY2hlbWEoKipyZXNwb25zZSkKKworICAgIGFzeW5jIGRlZiBhX2dlbmVyYXRlKHNlbGYsIHByb21wdCwgc2NoZW1hPU5vbmUpOgorICAgICAgICByZXR1cm4gc2VsZi5nZW5lcmF0ZShwcm9tcHQsIHNjaGVtYSkKKworCitAcHl0ZXN0Lm1hcmsuYXN5bmNpbworQHB5dGVzdC5tYXJrLnBhcmFtZXRyaXplKCJ1c2VfYXN5bmMiLCBbRmFsc2UsIFRydWVdKQorQHB5dGVzdC5tYXJrLnBhcmFtZXRyaXplKCJtZXNzYWdlcyIsIFtGYWxzZSwgVHJ1ZV0sIGlkcz1bInRleHQiLCAibWVzc2FnZXMiXSkKK2FzeW5jIGRlZiB0ZXN0X3Byb3Bvc2FsX2tlZXBzX3Byb21wdF9mb3JtYXQodXNlX2FzeW5jLCBtZXNzYWdlcyk6CisgICAgbW9kZWwgPSBfRXhhbXBsZU1vZGVsKCkKKyAgICBwcm9wb3NlciA9IEluc3RydWN0aW9uUHJvcG9zZXIob3B0aW1pemVyX21vZGVsPW1vZGVsLCByYW5kb21fc3RhdGU9MCkKKyAgICB0ZW1wbGF0ZSA9ICJDbGFzc2lmeSB7aW5wdXR9IgorICAgIGlmIG1lc3NhZ2VzOgorICAgICAgICBwcm9tcHQgPSBQcm9tcHQoCisgICAgICAgICAgICBtZXNzYWdlc190ZW1wbGF0ZT1bUHJvbXB0TWVzc2FnZShyb2xlPSJ1c2VyIiwgY29udGVudD10ZW1wbGF0ZSldCisgICAgICAgICkKKyAgICBlbHNlOgorICAgICAgICBwcm9tcHQgPSBQcm9tcHQodGV4dF90ZW1wbGF0ZT10ZW1wbGF0ZSkKKworICAgIGlmIHVzZV9hc3luYzoKKyAgICAgICAgY2FuZGlkYXRlcyA9IGF3YWl0IHByb3Bvc2VyLmFfcHJvcG9zZShwcm9tcHQsIFtdLCBudW1fY2FuZGlkYXRlcz0yKQorICAgIGVsc2U6CisgICAgICAgIGNhbmRpZGF0ZXMgPSBwcm9wb3Nlci5wcm9wb3NlKHByb21wdCwgW10sIG51bV9jYW5kaWRhdGVzPTIpCisKKyAgICBvcmlnaW5hbCwgcmV2aXNlZCA9IGNhbmRpZGF0ZXMKKyAgICBhc3NlcnQgb3JpZ2luYWwgaXMgcHJvbXB0CisgICAgYXNzZXJ0IHJldmlzZWQudHlwZSA9PSBwcm9tcHQudHlwZQorICAgIGlmIG1lc3NhZ2VzOgorICAgICAgICBhc3NlcnQgaXNpbnN0YW5jZShtb2RlbC5yZXZpc2lvbiwgbGlzdCkKKyAgICAgICAgYXNzZXJ0IHJldmlzZWQubWVzc2FnZXNfdGVtcGxhdGUgPT0gWworICAgICAgICAgICAgUHJvbXB0TWVzc2FnZSgqKm1lc3NhZ2UpIGZvciBtZXNzYWdlIGluIG1vZGVsLnJldmlzaW9uCisgICAgICAgIF0KKyAgICBlbHNlOgorICAgICAgICBhc3NlcnQgaXNpbnN0YW5jZShtb2RlbC5yZXZpc2lvbiwgc3RyKQorICAgICAgICBhc3NlcnQgcmV2aXNlZC50ZXh0X3RlbXBsYXRlID09IG1vZGVsLnJldmlzaW9uCg==' | base64 -d | git apply --cached
+          test "$(git write-tree)" = "$HEAD_TREE"
+          test "$(printf '%s' 'dHJlZSBhNzk5MTc1YzAxYmZmN2YwNTY2YTRhYjM4MjYwMDc1Y2M4YzQ1ZWJhCnBhcmVudCAzYjZhOTRiMWE1ZTg0ZTEzYjdmZTQwY2Y2YTNmNDNiNGQ5NzUyNGU3CmF1dGhvciBHb2xkQXJvd2FuYSA8MjczOTkzNDkrR29sZEFyb3dhbmFAdXNlcnMubm9yZXBseS5naXRodWIuY29tPiAxNzk4MTkwMDM5ICswMDAwCmNvbW1pdHRlciBHb2xkQXJvd2FuYSA8MjczOTkzNDkrR29sZEFyb3dhbmFAdXNlcnMubm9yZXBseS5naXRodWIuY29tPiAxNzk4MTkwMDM5ICswMDAwCgpmaXgob3B0aW1pemVyKTogcmVxdWVzdCBtZXNzYWdlIGFycmF5cyBmb3IgTUlQUk92MiBsaXN0IHByb21wdHMKCkNvbXBhcmUgdGhlIHByb21wdCB0eXBlIHdpdGggUHJvbXB0VHlwZS5MSVNUIGluIGJvdGggcHJvcG9zYWwgcGF0aHMuCkEgbW9kZWwgZm9sbG93aW5nIHRoZSB0ZXh0IGV4YW1wbGUgb3RoZXJ3aXNlIHByb2R1Y2VzIGEgc3RyaW5nIHRoYXQKY2Fubm90IGJlIHJlY29uc3RydWN0ZWQgYXMgYSBtZXNzYWdlIGxpc3QuIENvdmVyIGJvdGggZm9ybWF0cyB3aXRoCmFuIG9mZmxpbmUgbW9kZWwgdGhhdCBmb2xsb3dzIHRoZSBleGFtcGxlIGluIHRoZSByZXF1ZXN0Lgo=' | base64 -d | git hash-object -w --stdin -t commit)" = "$CANDIDATE"
+          unset GIT_INDEX_FILE
+          test "$(git rev-parse "$CANDIDATE^")" = "$BASE"
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = "$HEAD_TREE"
+          test "$(git rev-parse "$CANDIDATE:poetry.lock")" = "$LOCK"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE"
+          echo "candidate $(git -C "$RUNNER_TEMP/candidate" rev-parse HEAD HEAD^{tree} | xargs)"
+          cat > "$RUNNER_TEMP/control.py" <<'CONTROL'
+          """Independent adjacent regression check, used unchanged in both source trees."""
+          import asyncio
+          import json
+          from pathlib import Path
+
+          import deepeval
+          from deepeval.models import DeepEvalBaseLLM
+          from deepeval.optimizer.algorithms.miprov2.proposer import InstructionProposer
+          from deepeval.optimizer.algorithms.miprov2.proposer.schema import (
+              DatasetSummarySchema,
+              InstructionProposalSchema,
+          )
+          from deepeval.prompt import Prompt, PromptMessage
+          from deepeval.prompt.api import PromptType
+
+
+          class FixedResponse(DeepEvalBaseLLM):
+              """Both a serialized message array and ordinary text are valid string responses."""
+
+              def load_model(self):
+                  self.summary_calls = self.proposals = 0
+                  return None
+
+              def get_model_name(self):
+                  return "offline-control"
+
+              def generate(self, prompt, schema=None):
+                  if schema is DatasetSummarySchema:
+                      self.summary_calls += 1
+                      return schema(summary="Answer a question briefly.")
+                  assert schema is InstructionProposalSchema
+                  self.proposals += 1
+                  return schema(thought_process="Keep it brief.", revised_instruction=self.reply)
+
+              async def a_generate(self, prompt, schema=None):
+                  return self.generate(prompt, schema)
+
+
+          async def exercise(messages, use_async, budget):
+              model = FixedResponse()
+              expected = [
+                  {"role": "system", "content": "Answer questions in a single sentence."},
+                  {"role": "user", "content": "Question: {input}"},
+              ]
+              if messages:
+                  original = Prompt(messages_template=[PromptMessage(role="user", content="{input}")])
+                  model.reply = json.dumps(expected)
+              else:
+                  original = Prompt(text_template="{input}")
+                  model.reply = "Give a single sentence response to this question: {input}"
+              proposer = InstructionProposer(optimizer_model=model, random_state=2)
+              if use_async:
+                  out = await proposer.a_propose(original, [], budget)
+              else:
+                  out = proposer.propose(original, [], budget)
+              assert model.summary_calls == 1 and model.proposals == budget - 1
+              assert out[0] is original and len(out) == min(2, budget)
+              if messages:
+                  assert [(m.role, m.content) for m in original.messages_template] == [("user", "{input}")]
+              else:
+                  assert original.text_template == "{input}"
+              if budget > 1:
+                  if messages:
+                      assert out[1].type == PromptType.LIST
+                      assert [(m.role, m.content) for m in out[1].messages_template] == [
+                          (m["role"], m["content"]) for m in expected
+                      ]
+                  else:
+                      assert out[1].type == PromptType.TEXT and out[1].text_template == model.reply
+
+
+          async def main():
+              assert Path(deepeval.__file__).resolve() == Path("deepeval/__init__.py").resolve()
+              for messages in (False, True):
+                  for use_async in (False, True):
+                      for budget in (1, 3):
+                          await exercise(messages, use_async, budget)
+              print("control passed: 8 cases preserved the original, string replies and duplicate filtering")
+
+
+          if __name__ == "__main__":
+              asyncio.run(main())
+          CONTROL
+          echo "b58640438371cac5f83c15efd983e148c7477130d9287423a9711f178e20b1d0  $RUNNER_TEMP/control.py" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/red"
+          cp "$RUNNER_TEMP/candidate/tests/test_core/test_optimization/test_miprov2/test_instruction_proposer.py" "$RUNNER_TEMP/red/"
+          echo "4d54e82c014064de579ca31aae05823ec1768d0c9d6ed108d2779939c66059df  $RUNNER_TEMP/red/test_instruction_proposer.py" | sha256sum -c -
+      - name: Prepare locked main dependencies and the formatter
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/original"
           python --version
-          python -m pip --isolated install --no-input poetry==2.2.1
+          python -m pip --isolated install --no-input poetry==2.2.1 black==25.12.0
+          python -m black --version
           poetry check --lock
           poetry install --no-interaction --only main --no-root
           .venv/bin/python -Im pip check
           .venv/bin/python -Im pip freeze --all | sort | sha256sum
           git diff HEAD --exit-code
-      - name: Exercise both proposer methods with the offline backend
+      - name: Exercise both proposer methods and independent preservation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tree in original candidate; do
+            cd "$RUNNER_TEMP/$tree"
+            for script in probe control; do
+              echo "check $tree $script"
+              echo "quality_source confident-ai/deepeval $(git rev-parse HEAD) $(git rev-parse HEAD^{tree})"
+              rc=0
+              PYTHONPATH=. "$RUNNER_TEMP/original/.venv/bin/python" -B "$RUNNER_TEMP/$script.py" | tee "$RUNNER_TEMP/$tree-$script.log" || rc=$?
+              echo "quality_exit $rc"
+              if [[ "$tree-$script" == original-probe ]]; then
+                test "$rc" = 1
+                grep -q 'sync LIST received str, original only' "$RUNNER_TEMP/$tree-$script.log"
+                grep -q 'async LIST received str, raised DeepEvalError' "$RUNNER_TEMP/$tree-$script.log"
+              else
+                test "$rc" = 0
+              fi
+            done
+          done
+      - name: Check the regression on the base and run the focused candidate suite
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/original"
-          echo "quality_source confident-ai/deepeval $(git rev-parse HEAD) $(git rev-parse HEAD^{tree})"
           rc=0
-          PYTHONPATH=. .venv/bin/python -B "$RUNNER_TEMP/probe.py" | tee "$RUNNER_TEMP/probe.log" || rc=$?
-          echo "quality_exit $rc"
+          PYTHONPATH=. .venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short "$RUNNER_TEMP/red/test_instruction_proposer.py" | tee "$RUNNER_TEMP/red.log" || rc=$?
+          echo "red_exit $rc"
           test "$rc" = 1
-          grep -F 'sync LIST received str, original only' "$RUNNER_TEMP/probe.log"
-          grep -F 'async LIST received str, raised DeepEvalError' "$RUNNER_TEMP/probe.log"
-          grep -F 'preserved: sync and async TEXT built the second prompt' "$RUNNER_TEMP/probe.log"
-          git diff HEAD --exit-code
-      - name: Confirm original identity after the probe
+          grep -q '2 failed, 2 passed' "$RUNNER_TEMP/red.log"
+          cd "$RUNNER_TEMP/candidate"
+          PYTHONPATH=. "$RUNNER_TEMP/original/.venv/bin/python" -B -m pytest -q -p no:cacheprovider --tb=short tests/test_core/test_optimization/test_miprov2 tests/test_core/test_optimization/test_mutations/test_prompt_rewriter.py
+          echo 'suite_exit 0'
+      - name: Check the changed Python files with the pinned Black release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          python -m black --check --diff --workers 1 deepeval/optimizer/algorithms/miprov2/proposer/proposer.py tests/test_core/test_optimization/test_miprov2/test_instruction_proposer.py
+          echo 'black_exit 0'
+      - name: Confirm both source identities after the tests
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/original"
-          printf 'postflight %s %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD)" = "$BASE"
-          test "$(git rev-parse HEAD^{tree})" = "$TREE"
-          git diff HEAD --exit-code
+          for tree in original candidate; do
+            cd "$RUNNER_TEMP/$tree"
+            printf 'postflight %s %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+            if [[ "$tree" == original ]]; then
+              test "$(git rev-parse HEAD)" = "$BASE"
+              test "$(git rev-parse HEAD^{tree})" = "$TREE"
+            else
+              test "$(git rev-parse HEAD)" = "$CANDIDATE"
+              test "$(git rev-parse HEAD^{tree})" = "$HEAD_TREE"
+            fi
+            git diff HEAD --exit-code
+          done
